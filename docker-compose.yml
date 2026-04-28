@@ -1,0 +1,65 @@
+version: '3.9'
+
+services:
+  # ── Backend ──────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: autoagent-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app          # hot reload in dev
+      - agent_data:/app/data    # persistent chroma + uploads
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
+      - LLM_MODEL=${LLM_MODEL:-claude-opus-4-5}
+      - REDIS_URL=redis://redis:6379/0
+      - USE_REDIS=${USE_REDIS:-false}
+      - CHROMA_PERSIST_DIR=/app/data/chroma
+      - UPLOAD_DIR=/app/data/uploads
+      - DEBUG=true
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - agent-net
+
+  # ── Frontend ─────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=http://localhost:8000
+    container_name: autoagent-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - agent-net
+
+  # ── Redis (session cache) ─────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: autoagent-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    networks:
+      - agent-net
+
+volumes:
+  agent_data:
+  redis_data:
+
+networks:
+  agent-net:
+    driver: bridge
