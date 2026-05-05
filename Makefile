@@ -1,8 +1,4 @@
-.PHONY: help dev build up down logs test clean
-
-PYTHON ?= $(shell command -v python3.12 || command -v python3.11 || command -v python3)
-NPM_PATH := $(if $(NVM_BIN),$(NVM_BIN):$(PATH),$(PATH))
-NPM := env PATH="$(NPM_PATH)" npm
+.PHONY: help dev build up down logs test eval clean
 
 help:
 	@echo ""
@@ -12,15 +8,16 @@ help:
 	@echo "  make up       Start full stack with Docker Compose"
 	@echo "  make down     Stop all containers"
 	@echo "  make logs     Tail container logs"
-	@echo "  make test     Run backend tests"
+	@echo "  make test     Run unit tests"
+	@echo "  make eval     Run agent evaluation harness"
 	@echo "  make clean    Remove containers, volumes, pycache"
 	@echo ""
 
 dev:
 	@echo "Starting backend..."
-	cd backend && $(PYTHON) -m uvicorn main:app --reload --port 8000 &
+	cd backend && uvicorn main:app --reload --port 8000 &
 	@echo "Starting frontend..."
-	cd frontend && $(NPM) run dev
+	cd frontend && npm run dev
 
 up:
 	docker-compose up --build -d
@@ -33,13 +30,19 @@ logs:
 	docker-compose logs -f
 
 test:
-	cd backend && $(PYTHON) -m pytest tests/ -v
+	cd backend && python -m pytest tests/ -v
+
+eval:
+	cd backend && python -m evals.eval_harness
+
+eval-json:
+	cd backend && python -m evals.eval_harness --output eval_report.json && cat eval_report.json
 
 install-backend:
-	cd backend && $(PYTHON) -m pip install -r requirements.txt && $(PYTHON) -m playwright install chromium
+	cd backend && pip install -r requirements.txt && playwright install chromium
 
 install-frontend:
-	cd frontend && $(NPM) install
+	cd frontend && npm install
 
 install: install-backend install-frontend
 
