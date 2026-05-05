@@ -1,239 +1,206 @@
-# 🤖 AutoAgent — Autonomous AI Agent
+# AutoAgent — Autonomous AI Agent Platform
 
-> A production-grade autonomous AI agent that can browse the web, read files, search documents, and complete multi-step tasks — powered by LangGraph, FastAPI, and React.
+> An AI agent that thinks, plans, and acts autonomously — browsing the web, reading documents, writing code, and querying GitHub to complete multi-step tasks in real time.
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi)
 ![LangGraph](https://img.shields.io/badge/LangGraph-0.2-orange)
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react)
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ed?logo=docker)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 ---
 
-## ✨ Features
+## What it does
 
-| Capability | Details |
+Give AutoAgent a goal. It figures out the steps, picks the right tools, runs them — some in parallel — and delivers a reasoned answer with full visibility into every decision it made.
+
+**Example tasks it handles autonomously:**
+
+```
+"Find the top 5 trending Python AI repos on GitHub and summarise what each one does."
+
+"Read these 3 uploaded PDFs and write a comparison report across them."
+
+"Search the web for the latest AWS S3 pricing, then calculate my monthly cost for 2TB."
+
+"What are the open issues in the langchain-ai/langgraph repo? Group them by theme."
+```
+
+No hand-holding. No pre-scripted flows. The agent plans and executes on its own.
+
+---
+
+## Why this is interesting (technical highlights)
+
+| What | How |
 |---|---|
-| 🌐 **Web Browsing** | Playwright-powered headless browser for real URL scraping |
-| 📄 **File Reading** | PDF, DOCX, CSV, JSON, TXT extraction |
-| 🔍 **RAG Search** | ChromaDB vector store with semantic similarity search |
-| 🐍 **Code Execution** | Sandboxed Python execution for data processing |
-| 🧠 **Memory** | Dual-layer: sliding window (short-term) + vector store (long-term) |
-| 📡 **Real-time** | WebSocket streaming with live tool activity indicators |
-| 🔄 **Multi-step** | LangGraph loop: plan → tools → reflect → respond |
+| **Parallel tool execution** | Multiple tools fire concurrently via `asyncio.gather` — web search + GitHub API in the same step |
+| **SubAgent pattern** | `ResearchSubAgent` and `SummarySubAgent` handle focused subtasks and large output compression independently |
+| **Context window management** | Token counter (tiktoken) monitors history length; auto-summarises at 70% of limit, hard-truncates at 90% |
+| **RAG retrieval** | ChromaDB vector store with OpenAI embeddings — upload PDFs, ask questions, get cited answers |
+| **Dual-layer memory** | Sliding window for short-term recency + vector store for long-term semantic recall |
+| **Live execution trace** | Every planner decision, tool call, input/output, and latency is recorded and shown in the UI in real time |
+| **Eval harness** | 8 benchmark tasks across 4 categories scored on tool usage, answer quality, completion, and efficiency |
+| **Latency profiling** | `/profile` endpoint aggregates per-tool timing, flags bottlenecks, tracks parallel vs sequential call ratio |
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
 ```
-User Input (React UI)
-       │
-       ▼  WebSocket
+User (React UI)
+      │  WebSocket (token streaming)
+      ▼
 FastAPI Backend
-       │
-       ▼
-LangGraph Agent (Planner)
-       │
-  ┌────▼────────────────────────────────┐
-  │           Tool Router               │
-  └──┬──────┬──────────┬───────────────┘
-     │      │          │          │
-     ▼      ▼          ▼          ▼
-  Browser  File     Python    RAG Search
-(Playwright) Reader  Executor  (ChromaDB)
-     │      │          │          │
-     └──────┴──────────┴──────────┘
-                   │
-                   ▼
-          Response Generator
-                   │
-                   ▼
-            Memory System
-         (Short + Long term)
+      │
+      ▼
+LangGraph Agent
+  ┌───────────────────────────────────────┐
+  │  Planner (LLM)                        │
+  │    ↓ decides tools + runs in parallel │
+  │  Tool Router                          │
+  │    ├── 🌐 Web Browser  (Playwright)   │
+  │    ├── 📄 File Reader  (PDF/DOCX/CSV) │
+  │    ├── 🔍 RAG Search   (ChromaDB)     │
+  │    ├── 🐍 Python Exec  (sandboxed)    │
+  │    └── 🐙 GitHub API                  │
+  │    ↓ results feed back to planner     │
+  │  SubAgents (Research / Summary)       │
+  └───────────────────────────────────────┘
+      │
+      ▼
+Memory System
+  ├── Short-term: sliding window (last N turns)
+  └── Long-term:  ChromaDB vector store (semantic recall)
 ```
 
 ---
 
-## 🚀 Quick Start
+## Stack
 
-### Prerequisites
-- Docker & Docker Compose
-- An Anthropic or OpenAI API key
+**Backend** — Python 3.12, FastAPI, LangGraph, LangChain, Anthropic/OpenAI APIs
 
-### 1. Clone & Configure
+**Agent** — LangGraph state machine, parallel tool execution (`asyncio.gather`), subagent delegation, tiktoken context management
+
+**Tools** — Playwright (browser), pypdf (files), ChromaDB + OpenAI embeddings (RAG), GitHub REST API, sandboxed Python subprocess
+
+**Frontend** — React 18, Vite, Tailwind CSS, WebSocket streaming, live trace panel
+
+**Infra** — Docker Compose (backend + frontend + Redis), Nginx, API key auth, per-IP rate limiting
+
+---
+
+## Getting started
+
+**Prerequisites:** Docker + Docker Compose, an Anthropic or OpenAI API key.
 
 ```bash
 git clone https://github.com/yourusername/autonomous-agent
 cd autonomous-agent
 
-# Copy and fill in your API keys
+# Configure
 cp backend/.env.example backend/.env
-nano backend/.env   # Add your ANTHROPIC_API_KEY or OPENAI_API_KEY
-```
+# → Add your ANTHROPIC_API_KEY (or OPENAI_API_KEY) to backend/.env
 
-### 2. Run with Docker
+# Generate a secret key for API auth
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+# → Paste output as API_SECRET_KEY in backend/.env
 
-```bash
+# Run everything
 docker-compose up --build
 ```
 
-Then open **http://localhost:3000** 🎉
+Open **http://localhost:3000** — the agent is ready.
 
 ---
 
-## 🛠️ Local Development
-
-### Backend
+## Local dev (without Docker)
 
 ```bash
+# Backend
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-python -m pip install -r requirements.txt
-python -m playwright install chromium
-
-cp .env.example .env           # Add your API keys
-
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium
+cp .env.example .env        # fill in your keys
 uvicorn main:app --reload --port 8000
-```
 
-API docs at **http://localhost:8000/docs**
-
-### Frontend
-
-```bash
+# Frontend (separate terminal)
 cd frontend
 npm install
 npm run dev
 ```
 
-UI at **http://localhost:3000**
+---
+
+## Running evals
+
+```bash
+# Run the full benchmark suite
+make eval
+
+# Run a single task category
+cd backend && python -m evals.eval_harness --task web_search
+
+# Save a JSON report
+make eval-json
+```
+
+The harness scores the live agent across 8 tasks in 4 categories: `web_search`, `github`, `code`, `multi_step`. Each task is scored 0–100 on tool usage, answer quality, completion, and efficiency.
 
 ---
 
-## 🔌 API Reference
+## Key API endpoints
 
-| Endpoint | Method | Description |
-|---|---|---|
-| `/health` | GET | Health check + config info |
-| `/chat` | POST | HTTP chat (non-streaming) |
-| `/ws/{session_id}` | WS | WebSocket streaming chat |
-| `/upload` | POST | Upload + index a file |
-| `/documents` | GET | List indexed documents |
-| `/sessions/{id}/history` | GET | Conversation history |
-| `/sessions/{id}` | DELETE | Clear a session |
+| Endpoint | Description |
+|---|---|
+| `GET  /health` | Public health check |
+| `POST /chat` | Non-streaming chat (returns full response + trace) |
+| `WS   /ws/{session_id}` | Streaming WebSocket — tokens arrive live |
+| `POST /upload` | Upload + auto-index a file into ChromaDB |
+| `GET  /sessions/{id}/trace` | Full execution trace for a session |
+| `GET  /sessions/{id}/profile` | Latency profile — slowest tools, bottlenecks |
+| `POST /eval` | Run eval harness against live agent |
 
-### WebSocket Protocol
-
-**Client → Server:**
-```json
-{ "message": "Find the latest S3 pricing" }
-```
-
-**Server → Client events:**
-```json
-{ "type": "thinking", "content": "Planning..." }
-{ "type": "tool",     "content": "web_browser" }
-{ "type": "done",     "content": "...", "tools_used": ["web_browser"], "iterations": 3 }
-{ "type": "error",    "content": "..." }
-```
+All endpoints (except `/health`) require `X-API-Key` header. WebSocket uses `?token=` query param.
 
 ---
 
-## 🧰 Tools
-
-### `web_browser`
-Playwright-powered headless Chromium. Actions: `read`, `links`, `screenshot`, `search_google`.
-
-### `file_reader`
-Reads PDF (pypdf), DOCX (python-docx), CSV, JSON, TXT from the upload directory.
-
-### `document_search`
-Semantic search over indexed files using ChromaDB + OpenAI embeddings. Auto-splits documents into 1000-char chunks with 200-char overlap.
-
-### `python_executor`
-Subprocess-isolated Python execution with timeout and basic security checks.
-
----
-
-## 🧠 Agent Loop (LangGraph)
-
-```
-START
-  │
-  ▼
-planner ──── uses LLM to decide action
-  │
-  ├── has tool_calls? → tools node → back to planner
-  │
-  └── no tool_calls? → END
-```
-
-The agent iterates up to `MAX_ITERATIONS` (default: 10) times before forcing a response.
-
----
-
-## 📁 Project Structure
+## Project structure
 
 ```
 autonomous-agent/
 ├── backend/
-│   ├── main.py              # FastAPI app + routes
-│   ├── config.py            # Pydantic settings
 │   ├── agent/
-│   │   └── agent.py         # LangGraph agent + state machine
+│   │   ├── agent.py            # LangGraph graph, streaming, run loop
+│   │   ├── parallel.py         # Parallel tool execution + SubAgent classes
+│   │   └── context_manager.py  # Token counting + history summarisation
 │   ├── tools/
-│   │   ├── browser_tool.py  # Playwright web browser
-│   │   ├── file_tool.py     # File reader
-│   │   ├── python_tool.py   # Code executor
-│   │   └── rag_tool.py      # ChromaDB RAG
+│   │   ├── browser_tool.py     # Playwright web browser
+│   │   ├── file_tool.py        # PDF / DOCX / CSV / JSON reader
+│   │   ├── rag_tool.py         # ChromaDB vector store + ingestion
+│   │   ├── python_tool.py      # Sandboxed Python executor
+│   │   └── github_tool.py      # GitHub REST API (search, stats, files)
+│   ├── evals/
+│   │   └── eval_harness.py     # Benchmark tasks + scorer + CLI runner
 │   ├── memory/
-│   │   └── memory.py        # Dual-layer memory system
-│   ├── requirements.txt
-│   └── Dockerfile
+│   │   └── memory.py           # Dual-layer memory (window + vector)
+│   ├── main.py                 # FastAPI app, auth, rate limiting, all routes
+│   └── config.py               # Pydantic settings
 ├── frontend/
-│   ├── src/
-│   │   ├── App.jsx           # Main app + chat state
-│   │   ├── components/
-│   │   │   ├── ChatMessage.jsx
-│   │   │   ├── ChatInput.jsx
-│   │   │   ├── Sidebar.jsx
-│   │   │   ├── FileUpload.jsx
-│   │   │   └── ToolBadge.jsx
-│   │   └── hooks/
-│   │       └── useAgent.js   # WS + API hooks
-│   └── Dockerfile
-├── docker-compose.yml
-└── README.md
+│   └── src/
+│       ├── App.jsx             # Chat state, WebSocket orchestration
+│       ├── components/
+│       │   ├── ChatMessage.jsx # Streaming markdown renderer
+│       │   ├── TracePanel.jsx  # Live execution trace UI
+│       │   └── ...
+│       └── hooks/useAgent.js   # WS connection + auth header injection
+└── docker-compose.yml
 ```
 
 ---
 
-## ⚙️ Configuration
+## License
 
-| Variable | Default | Description |
-|---|---|---|
-| `LLM_PROVIDER` | `anthropic` | `anthropic` or `openai` |
-| `LLM_MODEL` | `claude-opus-4-5` | Model name |
-| `MAX_ITERATIONS` | `10` | Max agent loop iterations |
-| `AGENT_TIMEOUT` | `120` | Timeout in seconds |
-| `CHROMA_PERSIST_DIR` | `./data/chroma` | Vector DB path |
-| `UPLOAD_DIR` | `./data/uploads` | File upload directory |
-
----
-
-## 🗺️ Roadmap
-
-- [ ] Streaming token output (SSE)
-- [ ] Agent memory summarization
-- [ ] Multi-agent collaboration
-- [ ] Tool plugin system
-- [ ] Auth / multi-user sessions
-- [ ] Pinecone support
-
----
-
-## 📄 License
-
-MIT — use freely, build great things.
+MIT
