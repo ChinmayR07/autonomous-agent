@@ -2,10 +2,10 @@ import React, { useState } from 'react'
 import { ChevronDown, ChevronRight, Brain, Wrench, CheckCircle, XCircle, Clock, Zap } from 'lucide-react'
 
 const TOOL_COLORS = {
-  web_browser:     '#06b6d4',
+  web_browser:     '#38bdf8',
   file_reader:     '#f59e0b',
-  python_executor: '#10b981',
-  document_search: '#8b5cf6',
+  python_executor: '#22c55e',
+  document_search: '#2dd4bf',
   github:          '#e2e8f0',
 }
 
@@ -20,8 +20,8 @@ function PlannerStep({ step }) {
         className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:opacity-80 transition-opacity"
       >
         <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0"
-          style={{ background: isToolCall ? 'rgba(99,102,241,0.2)' : 'rgba(16,185,129,0.15)' }}>
-          <Brain size={12} color={isToolCall ? '#818cf8' : '#10b981'} />
+          style={{ background: isToolCall ? 'var(--accent-soft)' : 'rgba(34,197,94,0.14)' }}>
+          <Brain size={12} color={isToolCall ? 'var(--accent-bright)' : '#22c55e'} />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -30,8 +30,8 @@ function PlannerStep({ step }) {
             </span>
             <span className="text-xs px-1.5 py-0.5 rounded-full font-mono"
               style={{
-                background: isToolCall ? 'rgba(99,102,241,0.15)' : 'rgba(16,185,129,0.1)',
-                color: isToolCall ? '#818cf8' : '#10b981',
+                background: isToolCall ? 'var(--accent-soft)' : 'rgba(34,197,94,0.1)',
+                color: isToolCall ? 'var(--accent-bright)' : '#22c55e',
               }}>
               {isToolCall ? `use ${step.tool_calls?.map(t => t.tool).join(', ')}` : 'respond'}
             </span>
@@ -48,7 +48,7 @@ function PlannerStep({ step }) {
         <div className="px-3 pb-3 border-t" style={{ borderColor: 'var(--border)' }}>
           {isToolCall && step.tool_calls?.map((tc, i) => (
             <div key={i} className="mt-2 rounded p-2" style={{ background: 'var(--bg-hover)' }}>
-              <span className="text-xs font-mono font-bold" style={{ color: TOOL_COLORS[tc.tool] || '#6366f1' }}>
+              <span className="text-xs font-mono font-bold" style={{ color: TOOL_COLORS[tc.tool] || 'var(--accent-bright)' }}>
                 {tc.tool}
               </span>
               <pre className="text-xs mt-1 overflow-x-auto" style={{ color: 'var(--text-secondary)' }}>
@@ -69,7 +69,7 @@ function PlannerStep({ step }) {
 
 function ToolStep({ step }) {
   const [open, setOpen] = useState(false)
-  const color = TOOL_COLORS[step.tool] || '#6366f1'
+  const color = TOOL_COLORS[step.tool] || '#2dd4bf'
   const isError = step.status === 'error'
 
   return (
@@ -85,7 +85,7 @@ function ToolStep({ step }) {
         </span>
         {isError
           ? <XCircle size={12} color="#ef4444" />
-          : <CheckCircle size={12} color="#10b981" />
+          : <CheckCircle size={12} color="#22c55e" />
         }
         {open ? <ChevronDown size={11} style={{ color: 'var(--text-dim)' }} /> : <ChevronRight size={11} style={{ color: 'var(--text-dim)' }} />}
       </button>
@@ -120,7 +120,7 @@ export function TracePanel({ trace, isThinking, liveEvents }) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-3 px-6 text-center">
         <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-          style={{ background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.2)' }}>
+          style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent-border)' }}>
           <Zap size={18} style={{ color: 'var(--accent)' }} />
         </div>
         <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Execution Trace</p>
@@ -148,8 +148,8 @@ export function TracePanel({ trace, isThinking, liveEvents }) {
         </span>
         <div className="flex gap-2 ml-auto">
           {[
-            { label: 'steps', val: plannerCount, color: '#818cf8' },
-            { label: 'tools', val: toolCount,    color: '#06b6d4' },
+            { label: 'steps', val: plannerCount, color: '#2dd4bf' },
+            { label: 'tools', val: toolCount,    color: '#38bdf8' },
             ...(errorCount ? [{ label: 'errors', val: errorCount, color: '#ef4444' }] : []),
           ].map(({ label, val, color }) => (
             <span key={label} className="text-xs px-2 py-0.5 rounded-full font-mono"
@@ -159,7 +159,7 @@ export function TracePanel({ trace, isThinking, liveEvents }) {
           ))}
           {isThinking && (
             <span className="text-xs px-2 py-0.5 rounded-full font-mono animate-pulse"
-              style={{ background: 'rgba(99,102,241,0.15)', color: '#818cf8', border: '1px solid rgba(99,102,241,0.3)' }}>
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)', border: '1px solid var(--accent-border)' }}>
               live
             </span>
           )}

@@ -4,7 +4,7 @@ import { uploadFile } from '../hooks/useAgent'
 
 function FileItem({ file }) {
   const icons = { done: CheckCircle, error: AlertCircle, uploading: Loader }
-  const colors = { done: '#10b981', error: '#ef4444', uploading: '#6366f1' }
+  const colors = { done: '#22c55e', error: '#ef4444', uploading: '#2dd4bf' }
   const Icon = icons[file.status] || FileText
   const color = colors[file.status] || 'var(--text-dim)'
 
@@ -14,7 +14,7 @@ function FileItem({ file }) {
       <Icon size={13} color={color} className={file.status === 'uploading' ? 'animate-spin' : ''} />
       <span className="truncate flex-1" style={{ color: 'var(--text-secondary)' }}>{file.name}</span>
       {file.status === 'done' && (
-        <span style={{ color: '#10b981' }}>indexed</span>
+        <span style={{ color: '#22c55e' }}>indexed</span>
       )}
       {file.status === 'error' && (
         <span style={{ color: '#ef4444' }}>failed</span>
@@ -59,7 +59,7 @@ export function FileUploadPanel({ sessionId, onFileIndexed }) {
         className="relative rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition-all"
         style={{
           borderColor: isDragging ? 'var(--accent)' : 'var(--border)',
-          background: isDragging ? 'rgba(99,102,241,0.05)' : 'transparent',
+          background: isDragging ? 'var(--accent-soft)' : 'transparent',
         }}
         onClick={() => inputRef.current?.click()}
         onDragOver={e => { e.preventDefault(); setIsDragging(true) }}

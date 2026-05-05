@@ -8,14 +8,14 @@ function Avatar({ role }) {
   if (role === 'user') {
     return (
       <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-        style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}>
+        style={{ background: 'linear-gradient(135deg, #0f766e, #164e63)' }}>
         <User size={14} color="white" />
       </div>
     )
   }
   return (
     <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-      style={{ background: 'linear-gradient(135deg, #0ea5e9, #6366f1)', boxShadow: '0 0 16px rgba(99,102,241,0.3)' }}>
+      style={{ background: 'linear-gradient(135deg, #0f766e, #0284c7)', boxShadow: '0 0 16px rgba(45,212,191,0.18)' }}>
       <Bot size={14} color="white" />
     </div>
   )
@@ -72,12 +72,12 @@ export function ChatMessage({ message }) {
             background: isError
               ? 'rgba(239,68,68,0.08)'
               : isUser
-                ? 'linear-gradient(135deg, rgba(99,102,241,0.25), rgba(139,92,246,0.15))'
+                ? 'linear-gradient(135deg, rgba(15,118,110,0.26), rgba(2,132,199,0.12))'
                 : 'var(--bg-surface)',
             border: isError
               ? '1px solid rgba(239,68,68,0.3)'
               : isUser
-                ? '1px solid rgba(99,102,241,0.3)'
+                ? '1px solid var(--accent-border)'
                 : '1px solid var(--border)',
           }}>
           {isError ? (

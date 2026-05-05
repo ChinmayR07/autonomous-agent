@@ -41,7 +41,7 @@ export function ChatInput({ onSend, disabled, placeholder }) {
         style={{
           background: 'var(--bg-surface)',
           border: `1px solid ${disabled ? 'var(--border)' : 'var(--border-bright)'}`,
-          boxShadow: disabled ? 'none' : '0 0 0 1px rgba(99,102,241,0.1)',
+          boxShadow: disabled ? 'none' : '0 0 0 1px rgba(45,212,191,0.08)',
         }}
       >
         <textarea
@@ -66,7 +66,7 @@ export function ChatInput({ onSend, disabled, placeholder }) {
           style={{
             background: value.trim() && !disabled ? 'var(--accent)' : 'var(--bg-hover)',
             color: value.trim() && !disabled ? 'white' : 'var(--text-dim)',
-            boxShadow: value.trim() && !disabled ? '0 0 12px rgba(99,102,241,0.4)' : 'none',
+            boxShadow: value.trim() && !disabled ? '0 0 12px rgba(45,212,191,0.22)' : 'none',
           }}
         >
           {disabled ? <Square size={14} /> : <Send size={14} />}

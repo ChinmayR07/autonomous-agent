@@ -3,18 +3,20 @@
 @tailwind utilities;
 
 :root {
-  --bg-primary: #0a0a0f;
-  --bg-secondary: #111118;
-  --bg-surface: #16161f;
-  --bg-hover: #1e1e2a;
-  --border: #2a2a3a;
-  --border-bright: #3a3a50;
-  --accent: #6366f1;
-  --accent-bright: #818cf8;
-  --accent-dim: #4f46e5;
-  --text-primary: #e2e8f0;
-  --text-secondary: #94a3b8;
-  --text-dim: #64748b;
+  --bg-primary: #0b1117;
+  --bg-secondary: #101820;
+  --bg-surface: #16212b;
+  --bg-hover: #1d2a35;
+  --border: #2b3a46;
+  --border-bright: #3f5261;
+  --accent: #0f766e;
+  --accent-bright: #2dd4bf;
+  --accent-dim: #115e59;
+  --accent-soft: rgba(45, 212, 191, 0.12);
+  --accent-border: rgba(45, 212, 191, 0.28);
+  --text-primary: #e6edf3;
+  --text-secondary: #a8b3bd;
+  --text-dim: #70808d;
   --green: #10b981;
   --amber: #f59e0b;
   --red: #ef4444;
@@ -91,7 +93,7 @@ body {
 .prose-agent hr { border: none; border-top: 1px solid var(--border); margin: 1rem 0; }
 
 /* Glow effect */
-.glow-accent { box-shadow: 0 0 20px rgba(99, 102, 241, 0.15); }
+.glow-accent { box-shadow: 0 0 20px rgba(45, 212, 191, 0.14); }
 .glow-green { box-shadow: 0 0 15px rgba(16, 185, 129, 0.2); }
 
 /* Animations */
