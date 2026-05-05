@@ -51,8 +51,8 @@ class GitHubTool(BaseTool):
 
     def _headers(self) -> dict:
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        token = os.getenv("GITHUB_TOKEN", "")
-        if token:
+        token = os.getenv("GITHUB_TOKEN", "").strip()
+        if token and not token.startswith(("ghp_your_", "github_pat_your_", "your_")):
             headers["Authorization"] = f"Bearer {token}"
         return headers
 

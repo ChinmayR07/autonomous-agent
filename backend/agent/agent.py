@@ -12,6 +12,7 @@ Features:
 from __future__ import annotations
 import asyncio
 import time
+from pathlib import Path
 from typing import TypedDict, List, Any, Optional, Dict, AsyncIterator
 from datetime import datetime
 
@@ -102,6 +103,7 @@ SYSTEM_PROMPT = """You are an autonomous AI agent with access to powerful tools.
 5. **Be thorough** — for multi-part questions, address every part.
 6. **Format nicely** — use markdown for structured responses.
 7. **Handle errors** — if a tool fails, try an alternative approach.
+8. **Uploaded documents** — if the user asks about an uploaded/current document, file, PDF, resume, CSV, or says "summarize the document", ALWAYS call `document_search` first. Do not say you cannot see an uploaded document until `document_search` returns no results.
 
 ## Current date/time: {datetime}
 """
@@ -112,13 +114,15 @@ SYSTEM_PROMPT = """You are an autonomous AI agent with access to powerful tools.
 class AutonomousAgent:
     def __init__(self, memory: AgentMemory):
         self.memory = memory
+        session_upload_dir = str(Path(settings.upload_dir) / memory.session_id)
         self.rag_tool = RAGTool(
             persist_dir=settings.chroma_persist_dir,
             collection_name=settings.chroma_collection_name,
+            session_id=memory.session_id,
         )
         self.tools: List[BaseTool] = [
             WebBrowserTool(),
-            FileReaderTool(upload_dir=settings.upload_dir),
+            FileReaderTool(upload_dir=session_upload_dir),
             PythonExecutorTool(),
             self.rag_tool,
             GitHubTool(),
@@ -306,6 +310,7 @@ class AutonomousAgent:
         full_response = ""
         tools_used: set = set()
         final_trace: list = []
+        final_output_text = ""
 
         try:
             async for event in self.graph.astream_events(initial_state, version="v2"):
@@ -356,18 +361,29 @@ class AutonomousAgent:
                     output = data.get("output", {})
                     if isinstance(output, dict):
                         final_trace = output.get("trace", [])
+                        final_messages = output.get("messages", [])
+                        if final_messages:
+                            final_msg = final_messages[-1]
+                            content = getattr(final_msg, "content", "")
+                            if isinstance(content, list):
+                                content = " ".join(
+                                    b.get("text", "") for b in content if isinstance(b, dict)
+                                )
+                            final_output_text = str(content)
                         for step in final_trace:
                             yield {"type": "trace_step", "step": step}
                             # Emit context stats if present
                             if "context" in step:
                                 yield {"type": "context", **step["context"]}
 
-            if full_response:
-                self.memory.add_interaction(user_message, full_response)
+            response_text = full_response.strip() or final_output_text.strip()
+
+            if response_text:
+                self.memory.add_interaction(user_message, response_text)
 
             yield {
                 "type": "done",
-                "response": full_response,
+                "response": response_text,
                 "trace": final_trace,
                 "tools_used": list(tools_used),
                 "iterations": len([s for s in final_trace if s.get("type") == "planner"]),

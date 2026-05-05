@@ -5,6 +5,7 @@ Memory System — dual-layer memory:
 """
 from __future__ import annotations
 import json
+import os
 import uuid
 from datetime import datetime
 from typing import List, Dict, Any, Optional
@@ -13,6 +14,11 @@ from langchain.memory import ConversationBufferWindowMemory
 from langchain_community.vectorstores import Chroma
 from langchain_openai import OpenAIEmbeddings
 from langchain.schema import BaseMessage, HumanMessage, AIMessage
+
+
+def _has_openai_key() -> bool:
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    return bool(key) and not key.startswith(("sk-your-", "your-", ""))
 
 
 class AgentMemory:
@@ -56,6 +62,9 @@ class AgentMemory:
             {"input": human},
             {"output": ai}
         )
+        if not _has_openai_key():
+            return
+
         # Long-term: store as combined document
         doc_text = f"User: {human}\nAssistant: {ai}"
         self._get_long_term().add_texts(
@@ -73,6 +82,9 @@ class AgentMemory:
 
     def recall(self, query: str, top_k: int = 3) -> str:
         """Semantically search long-term memory."""
+        if not _has_openai_key():
+            return ""
+
         results = self._get_long_term().similarity_search(query, k=top_k)
         if not results:
             return ""
