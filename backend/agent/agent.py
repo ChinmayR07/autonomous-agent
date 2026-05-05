@@ -1,36 +1,49 @@
 """
-LangGraph Agent — the autonomous planner + executor.
+LangGraph Agent — autonomous planner + executor.
 
-Graph structure:
-  START → planner → tool_router → [tools] → response_generator → END
-                          ↑__________________________|  (loop if needed)
+Features:
+  ✅ Parallel tool execution via asyncio.gather
+  ✅ SubAgent pattern (ResearchSubAgent, SummarySubAgent)
+  ✅ Context window management with token counting + history summarization
+  ✅ Token streaming via astream_events v2
+  ✅ Full execution trace with per-step timing
+  ✅ GitHub, Browser, RAG, File, Python tools
 """
 from __future__ import annotations
-import json
-from typing import TypedDict, Annotated, List, Any, Optional, Dict
+import asyncio
+import time
+from typing import TypedDict, List, Any, Optional, Dict, AsyncIterator
 from datetime import datetime
 
-from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
+from langchain_core.messages import (
+    BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
+)
 from langchain_anthropic import ChatAnthropic
 from langchain_openai import ChatOpenAI
 from langchain_core.tools import BaseTool
 from langgraph.graph import StateGraph, END
-from langgraph.prebuilt import ToolNode
 
 from config import settings
 from tools.browser_tool import WebBrowserTool
 from tools.file_tool import FileReaderTool
 from tools.python_tool import PythonExecutorTool
 from tools.rag_tool import RAGTool
+from tools.github_tool import GitHubTool
 from memory.memory import AgentMemory
+from agent.parallel import (
+    execute_tools_parallel, results_to_tool_messages,
+    ResearchSubAgent, SummarySubAgent
+)
+from agent.context_manager import ContextWindowManager
 
 
-# ── State definition ──────────────────────────────────────────────────────────
+# ── State ─────────────────────────────────────────────────────────────────────
 
 class AgentState(TypedDict):
     messages: List[BaseMessage]
     session_id: str
     iteration: int
+    trace: List[Dict[str, Any]]
     tool_calls_made: List[str]
     final_answer: Optional[str]
 
@@ -43,14 +56,31 @@ def _build_llm(tools: List[BaseTool]):
             model=settings.llm_model,
             anthropic_api_key=settings.anthropic_api_key,
             max_tokens=settings.max_tokens,
+            streaming=True,
         )
     else:
         llm = ChatOpenAI(
             model=settings.llm_model,
             openai_api_key=settings.openai_api_key,
             max_tokens=settings.max_tokens,
+            streaming=True,
         )
     return llm.bind_tools(tools)
+
+
+def _build_raw_llm():
+    """LLM without tool binding — used by subagents and summarizer."""
+    if settings.llm_provider == "anthropic":
+        return ChatAnthropic(
+            model=settings.llm_model,
+            anthropic_api_key=settings.anthropic_api_key,
+            max_tokens=2048,
+        )
+    return ChatOpenAI(
+        model=settings.llm_model,
+        openai_api_key=settings.openai_api_key,
+        max_tokens=2048,
+    )
 
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -62,20 +92,22 @@ SYSTEM_PROMPT = """You are an autonomous AI agent with access to powerful tools.
 - **file_reader**: Read PDFs, text files, CSVs, JSON, DOCX
 - **document_search**: Semantic search over indexed documents (RAG)
 - **python_executor**: Run Python code for calculations and data processing
+- **github**: Search repos, read files, list issues, get repo stats on GitHub
 
 ## Rules
 1. **Think step-by-step** before acting. Break complex tasks into subtasks.
 2. **Use tools proactively** — don't just guess when you can look things up.
-3. **Cite sources** — include URLs or filenames when referencing information.
-4. **Be thorough** — for multi-part questions, address every part.
-5. **Format nicely** — use markdown for structured responses.
-6. **Handle errors** — if a tool fails, try an alternative approach.
+3. **Use multiple tools simultaneously** when tasks are independent — e.g. search GitHub AND browse the web at the same time.
+4. **Cite sources** — include URLs or filenames when referencing information.
+5. **Be thorough** — for multi-part questions, address every part.
+6. **Format nicely** — use markdown for structured responses.
+7. **Handle errors** — if a tool fails, try an alternative approach.
 
 ## Current date/time: {datetime}
 """
 
 
-# ── Agent class ───────────────────────────────────────────────────────────────
+# ── Agent ─────────────────────────────────────────────────────────────────────
 
 class AutonomousAgent:
     def __init__(self, memory: AgentMemory):
@@ -89,28 +121,143 @@ class AutonomousAgent:
             FileReaderTool(upload_dir=settings.upload_dir),
             PythonExecutorTool(),
             self.rag_tool,
+            GitHubTool(),
         ]
-        self.llm = _build_llm(self.tools)
+        self.llm     = _build_llm(self.tools)
+        self.raw_llm = _build_raw_llm()
+
+        # Context window manager — tracks token usage, summarizes when needed
+        self.ctx_manager = ContextWindowManager(model_name=settings.llm_model)
+
+        # SubAgents — spun up on demand
+        self._research_subagent: Optional[ResearchSubAgent] = None
+        self._summary_subagent: Optional[SummarySubAgent]   = None
+
         self.graph = self._build_graph()
 
-    def _build_graph(self) -> Any:
-        tool_node = ToolNode(self.tools)
+    def _get_research_subagent(self) -> ResearchSubAgent:
+        if self._research_subagent is None:
+            self._research_subagent = ResearchSubAgent(self.raw_llm, self.tools)
+        return self._research_subagent
 
-        def planner(state: AgentState) -> AgentState:
-            """LLM decides what to do next."""
+    def _get_summary_subagent(self) -> SummarySubAgent:
+        if self._summary_subagent is None:
+            self._summary_subagent = SummarySubAgent(self.raw_llm)
+        return self._summary_subagent
+
+    def _build_graph(self) -> Any:
+
+        async def planner(state: AgentState) -> AgentState:
             system = SystemMessage(content=SYSTEM_PROMPT.format(
                 datetime=datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
             ))
-            messages = [system] + state["messages"]
-            response = self.llm.invoke(messages)
+
+            # ── Context window management ─────────────────────────────────────
+            safe_messages, ctx_stats = self.ctx_manager.fit(
+                state["messages"], self.raw_llm
+            )
+
+            t0 = time.time()
+            response = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: self.llm.invoke([system] + safe_messages)
+            )
+            elapsed = round(time.time() - t0, 2)
+
+            # Build trace step
+            step: Dict[str, Any] = {
+                "step": state["iteration"] + 1,
+                "type": "planner",
+                "elapsed_s": elapsed,
+                "timestamp": datetime.utcnow().isoformat(),
+                "context": {
+                    "tokens_used": ctx_stats["token_count"],
+                    "token_limit": ctx_stats["token_limit"],
+                    "pct_used": ctx_stats["pct_used"],
+                    "action": ctx_stats["action"],
+                },
+            }
+
+            if hasattr(response, "tool_calls") and response.tool_calls:
+                step["decision"] = "use_tools"
+                step["tool_calls"] = [
+                    {"tool": tc["name"], "args": tc["args"]}
+                    for tc in response.tool_calls
+                ]
+                # Flag parallel execution when multiple tools requested
+                if len(response.tool_calls) > 1:
+                    step["parallel"] = True
+                    step["parallel_count"] = len(response.tool_calls)
+            else:
+                step["decision"] = "respond"
+                content = response.content
+                if isinstance(content, list):
+                    content = " ".join(
+                        b.get("text", "") for b in content if isinstance(b, dict)
+                    )
+                step["response_preview"] = (content[:200] + "…") if len(content) > 200 else content
+
             return {
                 **state,
                 "messages": state["messages"] + [response],
                 "iteration": state["iteration"] + 1,
+                "trace": state["trace"] + [step],
+            }
+
+        async def tool_executor(state: AgentState) -> AgentState:
+            """
+            Parallel tool executor.
+            When LLM requests N tools, runs them concurrently via asyncio.gather.
+            Records per-tool timing in trace.
+            """
+            last = state["messages"][-1]
+            if not (hasattr(last, "tool_calls") and last.tool_calls):
+                return state
+
+            t0 = time.time()
+
+            # Execute all tool calls in parallel
+            results = await execute_tools_parallel(self.tools, last.tool_calls)
+            total_elapsed = round(time.time() - t0, 2)
+
+            # Convert results to ToolMessages for the message history
+            tool_messages = results_to_tool_messages(results)
+
+            # Build trace entries for each tool
+            tool_steps = []
+            for r in results:
+                output = str(r["output"])
+
+                # If output is very large, use SummarySubAgent to condense it
+                if len(output) > 3000:
+                    try:
+                        summary = await self._get_summary_subagent().summarize(
+                            output, focus="key facts and data points"
+                        )
+                        output = f"[Summarized by subagent]\n{summary}"
+                    except Exception:
+                        output = output[:3000] + "\n[...truncated]"
+
+                tool_steps.append({
+                    "step": state["iteration"],
+                    "type": "tool_call",
+                    "tool": r["tool_name"],
+                    "args": last.tool_calls[results.index(r)].get("args", {})
+                            if results.index(r) < len(last.tool_calls) else {},
+                    "output_preview": (output[:300] + "…") if len(output) > 300 else output,
+                    "status": r["status"],
+                    "elapsed_s": r["elapsed_s"],
+                    "timestamp": r["timestamp"],
+                    "parallel": len(results) > 1,
+                })
+
+            return {
+                **state,
+                "messages": state["messages"] + tool_messages,
+                "trace": state["trace"] + tool_steps,
             }
 
         def should_continue(state: AgentState) -> str:
-            """Route: use tools, or end?"""
             last = state["messages"][-1]
             if state["iteration"] >= settings.max_iterations:
                 return "end"
@@ -118,25 +265,32 @@ class AutonomousAgent:
                 return "tools"
             return "end"
 
-        def after_tools(state: AgentState) -> str:
-            """Always go back to planner after tools."""
-            return "planner"
-
         builder = StateGraph(AgentState)
         builder.add_node("planner", planner)
-        builder.add_node("tools", tool_node)
+        builder.add_node("tools", tool_executor)
         builder.set_entry_point("planner")
         builder.add_conditional_edges("planner", should_continue, {
             "tools": "tools",
             "end": END,
         })
         builder.add_edge("tools", "planner")
-
         return builder.compile()
 
-    async def run(self, user_message: str) -> Dict[str, Any]:
-        """Run the agent on a user message and return response + metadata."""
-        # Build initial state with history
+    # ── Streaming ─────────────────────────────────────────────────────────────
+
+    async def stream(self, user_message: str) -> AsyncIterator[Dict[str, Any]]:
+        """
+        Stream agent execution events token-by-token.
+
+        Yields:
+          {type: "token",      content: "…"}
+          {type: "tool_start", tool: "…", args: {}, parallel: bool}
+          {type: "tool_end",   tool: "…", output_preview: "…", status: "…", elapsed_s: float}
+          {type: "trace_step", step: {…}}
+          {type: "context",    tokens_used: int, pct_used: float, action: "…"}
+          {type: "done",       response: "…", trace: […], tools_used: […], iterations: int}
+          {type: "error",      content: "…"}
+        """
         history = self.memory.get_history()
         messages = history + [HumanMessage(content=user_message)]
 
@@ -144,28 +298,129 @@ class AutonomousAgent:
             "messages": messages,
             "session_id": self.memory.session_id,
             "iteration": 0,
+            "trace": [],
+            "tool_calls_made": [],
+            "final_answer": None,
+        }
+
+        full_response = ""
+        tools_used: set = set()
+        final_trace: list = []
+
+        try:
+            async for event in self.graph.astream_events(initial_state, version="v2"):
+                kind = event["event"]
+                name = event.get("name", "")
+                data = event.get("data", {})
+
+                # Token-by-token LLM output
+                if kind == "on_chat_model_stream":
+                    chunk = data.get("chunk")
+                    if chunk and hasattr(chunk, "content") and chunk.content:
+                        token = chunk.content
+                        if isinstance(token, str) and token:
+                            full_response += token
+                            yield {"type": "token", "content": token}
+                        elif isinstance(token, list):
+                            for block in token:
+                                if isinstance(block, dict) and block.get("type") == "text":
+                                    t = block.get("text", "")
+                                    if t:
+                                        full_response += t
+                                        yield {"type": "token", "content": t}
+
+                # Tool starting
+                elif kind == "on_tool_start":
+                    tools_used.add(name)
+                    yield {
+                        "type": "tool_start",
+                        "tool": name,
+                        "args": data.get("input", {}),
+                        "timestamp": datetime.utcnow().isoformat(),
+                    }
+
+                # Tool finished
+                elif kind == "on_tool_end":
+                    output = str(data.get("output", ""))
+                    status = "error" if output.startswith("❌") else "success"
+                    yield {
+                        "type": "tool_end",
+                        "tool": name,
+                        "output_preview": output[:400] if len(output) > 400 else output,
+                        "status": status,
+                        "timestamp": datetime.utcnow().isoformat(),
+                    }
+
+                # Full graph finished
+                elif kind == "on_chain_end" and name == "LangGraph":
+                    output = data.get("output", {})
+                    if isinstance(output, dict):
+                        final_trace = output.get("trace", [])
+                        for step in final_trace:
+                            yield {"type": "trace_step", "step": step}
+                            # Emit context stats if present
+                            if "context" in step:
+                                yield {"type": "context", **step["context"]}
+
+            if full_response:
+                self.memory.add_interaction(user_message, full_response)
+
+            yield {
+                "type": "done",
+                "response": full_response,
+                "trace": final_trace,
+                "tools_used": list(tools_used),
+                "iterations": len([s for s in final_trace if s.get("type") == "planner"]),
+            }
+
+        except Exception as e:
+            yield {"type": "error", "content": str(e)}
+
+    # ── Non-streaming HTTP fallback ───────────────────────────────────────────
+
+    async def run(self, user_message: str) -> Dict[str, Any]:
+        history = self.memory.get_history()
+        messages = history + [HumanMessage(content=user_message)]
+
+        initial_state: AgentState = {
+            "messages": messages,
+            "session_id": self.memory.session_id,
+            "iteration": 0,
+            "trace": [],
             "tool_calls_made": [],
             "final_answer": None,
         }
 
         result = await self.graph.ainvoke(initial_state)
 
-        # Extract final answer
         final_msg = result["messages"][-1]
         final_text = final_msg.content if hasattr(final_msg, "content") else str(final_msg)
+        if isinstance(final_text, list):
+            final_text = " ".join(
+                b.get("text", "") for b in final_text if isinstance(b, dict)
+            )
 
-        # Collect tool usage
         tools_used = []
         for msg in result["messages"]:
             if hasattr(msg, "tool_calls") and msg.tool_calls:
                 tools_used.extend([tc["name"] for tc in msg.tool_calls])
 
-        # Persist to memory
         self.memory.add_interaction(user_message, final_text)
 
         return {
             "response": final_text,
             "tools_used": list(set(tools_used)),
             "iterations": result["iteration"],
+            "trace": result.get("trace", []),
             "session_id": self.memory.session_id,
         }
+
+    # ── SubAgent delegation (callable from outside) ───────────────────────────
+
+    async def research(self, topic: str) -> str:
+        """Delegate deep research to a ResearchSubAgent."""
+        return await self._get_research_subagent().run(topic)
+
+    async def summarize(self, content: str, focus: str = "") -> str:
+        """Delegate summarization to a SummarySubAgent."""
+        return await self._get_summary_subagent().summarize(content, focus)

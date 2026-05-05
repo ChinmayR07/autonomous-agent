@@ -1,5 +1,4 @@
 from pydantic_settings import BaseSettings
-from pydantic import field_validator
 from typing import List
 
 
@@ -27,6 +26,7 @@ class Settings(BaseSettings):
     # Files
     upload_dir: str = "./data/uploads"
     max_file_size_mb: int = 50
+    allowed_extensions: List[str] = [".pdf", ".txt", ".csv", ".json", ".docx", ".md"]
 
     # API
     api_host: str = "0.0.0.0"
@@ -34,12 +34,13 @@ class Settings(BaseSettings):
     cors_origins: List[str] = ["http://localhost:3000", "http://localhost:5173"]
     debug: bool = True
 
-    @field_validator("debug", mode="before")
-    @classmethod
-    def parse_debug(cls, value):
-        if isinstance(value, str) and value.lower() in {"release", "prod", "production"}:
-            return False
-        return value
+    # Security
+    api_secret_key: str = ""
+    rate_limit_per_minute: int = 20
+    rate_limit_chat: str = "10/minute"
+    rate_limit_upload: str = "5/minute"
+    disable_python_tool: bool = False
+    disable_browser_tool: bool = False
 
     class Config:
         env_file = ".env"
