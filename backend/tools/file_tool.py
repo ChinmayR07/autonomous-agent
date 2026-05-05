@@ -26,6 +26,7 @@ class FileReaderTool(BaseTool):
     upload_dir: str = "./data/uploads"
 
     def _run(self, file_path: str, max_chars: int = 8000) -> str:
+        upload_root = Path(self.upload_dir).resolve()
         path = Path(file_path)
 
         # Try upload dir if not absolute
@@ -37,22 +38,28 @@ class FileReaderTool(BaseTool):
         if not path.exists():
             return f"❌ File not found: {file_path}"
 
-        ext = path.suffix.lower()
+        try:
+            resolved = path.resolve()
+            resolved.relative_to(upload_root)
+        except ValueError:
+            return "❌ Access denied: files can only be read from this chat's upload directory."
+
+        ext = resolved.suffix.lower()
         try:
             if ext == ".pdf":
-                return self._read_pdf(path, max_chars)
+                return self._read_pdf(resolved, max_chars)
             elif ext in (".txt", ".md", ".rst", ".log"):
-                return self._read_text(path, max_chars)
+                return self._read_text(resolved, max_chars)
             elif ext == ".csv":
-                return self._read_csv(path, max_chars)
+                return self._read_csv(resolved, max_chars)
             elif ext == ".json":
-                return self._read_json(path, max_chars)
+                return self._read_json(resolved, max_chars)
             elif ext in (".docx", ".doc"):
-                return self._read_docx(path, max_chars)
+                return self._read_docx(resolved, max_chars)
             else:
-                return self._read_text(path, max_chars)
+                return self._read_text(resolved, max_chars)
         except Exception as e:
-            return f"❌ Error reading {path.name}: {e}"
+            return f"❌ Error reading {resolved.name}: {e}"
 
     async def _arun(self, file_path: str, max_chars: int = 8000) -> str:
         return self._run(file_path, max_chars)

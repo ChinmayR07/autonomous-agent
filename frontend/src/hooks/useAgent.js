@@ -118,8 +118,10 @@ export async function uploadFile(file, sessionId) {
   return res.json()
 }
 
-export async function fetchDocuments() {
-  const res = await fetch(`${API_BASE}/documents`, { headers: authHeaders() })
+export async function fetchDocuments(sessionId) {
+  const url = new URL(`${API_BASE}/documents`)
+  if (sessionId) url.searchParams.set('session_id', sessionId)
+  const res = await fetch(url.toString(), { headers: authHeaders() })
   return res.json()
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { Upload, FileText, X, CheckCircle, AlertCircle, Loader } from 'lucide-react'
 import { uploadFile } from '../hooks/useAgent'
 
@@ -27,6 +27,10 @@ export function FileUploadPanel({ sessionId, onFileIndexed }) {
   const [files, setFiles] = useState([])
   const [isDragging, setIsDragging] = useState(false)
   const inputRef = useRef()
+
+  useEffect(() => {
+    setFiles([])
+  }, [sessionId])
 
   const handleFiles = async (fileList) => {
     const newFiles = Array.from(fileList).map(f => ({

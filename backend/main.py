@@ -16,12 +16,13 @@ Features:
 import uuid
 import secrets
 import logging
+import shutil
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
 from fastapi import (
     FastAPI, WebSocket, WebSocketDisconnect,
-    UploadFile, File, HTTPException, Depends, Security, status
+    UploadFile, File, Form, HTTPException, Depends, Security, status
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
@@ -89,6 +90,13 @@ def validate_upload(filename: str, size_bytes: int) -> None:
     max_bytes = settings.max_file_size_mb * 1024 * 1024
     if size_bytes > max_bytes:
         raise HTTPException(413, f"File too large. Max: {settings.max_file_size_mb}MB")
+
+def safe_upload_name(filename: str) -> str:
+    """Keep uploaded files inside the session directory."""
+    name = Path(filename).name
+    if not name or name in {".", ".."}:
+        raise HTTPException(400, "Invalid filename")
+    return name
 
 
 # ── Pydantic models ────────────────────────────────────────────────────────────
@@ -228,13 +236,15 @@ async def clear_trace(session_id: str):
 @app.post("/upload", dependencies=[Depends(require_api_key)])
 async def upload_file(
     file: UploadFile = File(...),
-    session_id: Optional[str] = None,
-    index: bool = True,
+    session_id: Optional[str] = Form(default=None),
+    index: bool = Form(default=True),
 ):
     session_id = session_id or str(uuid.uuid4())
     contents = await file.read()
     validate_upload(file.filename, len(contents))   # security check before saving
-    save_path = Path(settings.upload_dir) / file.filename
+    session_upload_dir = Path(settings.upload_dir) / session_id
+    session_upload_dir.mkdir(parents=True, exist_ok=True)
+    save_path = session_upload_dir / safe_upload_name(file.filename)
     with open(save_path, "wb") as f:
         f.write(contents)
 
@@ -250,8 +260,9 @@ async def upload_file(
         rag = RAGTool(
             persist_dir=settings.chroma_persist_dir,
             collection_name=settings.chroma_collection_name,
+            session_id=session_id,
         )
-        msg = rag.ingest_file(str(save_path))
+        msg = rag.ingest_file(str(save_path), session_id=session_id)
         result["indexed"] = True
         result["index_message"] = msg
 
@@ -259,12 +270,13 @@ async def upload_file(
 
 
 @app.get("/documents", dependencies=[Depends(require_api_key)])
-async def list_documents():
+async def list_documents(session_id: Optional[str] = None):
     rag = RAGTool(
         persist_dir=settings.chroma_persist_dir,
         collection_name=settings.chroma_collection_name,
+        session_id=session_id,
     )
-    docs = rag.list_documents()
+    docs = rag.list_documents(session_id=session_id)
     return {"documents": docs, "count": len(docs)}
 
 
@@ -280,6 +292,13 @@ async def list_sessions():
 async def delete_session(session_id: str):
     MemoryManager.delete(session_id)
     _trace_store.pop(session_id, None)
+    rag = RAGTool(
+        persist_dir=settings.chroma_persist_dir,
+        collection_name=settings.chroma_collection_name,
+        session_id=session_id,
+    )
+    rag.delete_session_documents(session_id)
+    shutil.rmtree(Path(settings.upload_dir) / session_id, ignore_errors=True)
     return {"deleted": session_id}
 
 
