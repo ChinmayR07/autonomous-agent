@@ -26,20 +26,28 @@ export function Sidebar({
 }) {
   const [docs, setDocs] = useState([])
   const [showPrompts, setShowPrompts] = useState(true)
-  const [isRenaming, setIsRenaming] = useState(false)
-  const [draftName, setDraftName] = useState(chatName)
+  const [editingChatId, setEditingChatId] = useState(null)
+  const [draftName, setDraftName] = useState('')
 
   useEffect(() => {
     fetchDocuments(sessionId).then(d => setDocs(d.documents || [])).catch(() => {})
   }, [indexedDocs, sessionId])
 
-  useEffect(() => {
-    if (!isRenaming) setDraftName(chatName)
-  }, [chatName, isRenaming])
+  const startRename = (id) => {
+    setEditingChatId(id)
+    setDraftName(chatNames[id] || 'New chat')
+  }
 
   const saveRename = () => {
-    onRenameChat(draftName)
-    setIsRenaming(false)
+    if (!editingChatId) return
+    onRenameChat(draftName, editingChatId)
+    setEditingChatId(null)
+    setDraftName('')
+  }
+
+  const cancelRename = () => {
+    setEditingChatId(null)
+    setDraftName('')
   }
 
   return (
@@ -47,7 +55,7 @@ export function Sidebar({
       {/* Logo */}
       <div className="px-4 py-4 flex items-center gap-2.5" style={{ borderBottom: '1px solid var(--border)' }}>
         <div className="w-8 h-8 rounded-lg flex items-center justify-center"
-          style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', boxShadow: '0 0 20px rgba(99,102,241,0.4)' }}>
+          style={{ background: 'linear-gradient(135deg, #0f766e, #0284c7)', boxShadow: '0 0 20px rgba(45,212,191,0.16)' }}>
           <Bot size={16} color="white" />
         </div>
         <div>
@@ -84,82 +92,78 @@ export function Sidebar({
             <div className="flex flex-col gap-1">
               {sessions.map(id => {
                 const active = id === sessionId
+                const isEditing = editingChatId === id
+                const displayName = chatNames[id] || 'New chat'
                 return (
                   <div key={id}
                     className="group flex items-center gap-1 rounded-lg"
                     style={{
-                      background: active ? 'rgba(99,102,241,0.15)' : 'var(--bg-hover)',
-                      border: active ? '1px solid rgba(99,102,241,0.3)' : '1px solid var(--border)',
+                      background: active ? 'var(--accent-soft)' : 'var(--bg-hover)',
+                      border: active ? '1px solid var(--accent-border)' : '1px solid var(--border)',
                     }}>
-                    <button
-                      onClick={() => onSelectSession(id)}
-                      className="min-w-0 flex-1 flex items-center gap-2 px-2.5 py-2 text-left text-xs transition-all hover:opacity-80"
-                      title={chatNames[id] || 'New chat'}>
-                      <MessageSquare size={12} style={{ color: active ? 'var(--accent-bright)' : 'var(--text-dim)' }} />
-                      <span className="truncate" style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                        {chatNames[id] || 'New chat'}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => onDeleteSession(id)}
-                      className="mr-1 p-1 rounded opacity-0 group-hover:opacity-100 transition-all hover:opacity-80"
-                      style={{ color: 'var(--text-dim)', background: 'var(--bg-surface)' }}
-                      title="Delete chat">
-                      <Trash2 size={11} />
-                    </button>
+                    {isEditing ? (
+                      <div className="min-w-0 flex-1 flex items-center gap-1 px-2 py-1.5">
+                        <MessageSquare size={12} style={{ color: 'var(--accent-bright)' }} />
+                        <input
+                          value={draftName}
+                          onChange={(e) => setDraftName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') saveRename()
+                            if (e.key === 'Escape') cancelRename()
+                          }}
+                          onBlur={saveRename}
+                          autoFocus
+                          className="min-w-0 flex-1 bg-transparent text-xs outline-none"
+                          style={{ color: 'var(--text-primary)' }}
+                          aria-label="Chat name"
+                        />
+                        <button onMouseDown={(e) => e.preventDefault()} onClick={saveRename}
+                          className="p-1 rounded transition-all hover:opacity-80"
+                          style={{ color: '#22c55e' }}
+                          title="Save chat name">
+                          <Check size={11} />
+                        </button>
+                        <button onMouseDown={(e) => e.preventDefault()} onClick={cancelRename}
+                          className="p-1 rounded transition-all hover:opacity-80"
+                          style={{ color: 'var(--text-dim)' }}
+                          title="Cancel rename">
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => onSelectSession(id)}
+                          onDoubleClick={() => startRename(id)}
+                          className="min-w-0 flex-1 flex items-center gap-2 px-2.5 py-2 text-left text-xs transition-all hover:opacity-80"
+                          title={displayName}>
+                          <MessageSquare size={12} style={{ color: active ? 'var(--accent-bright)' : 'var(--text-dim)' }} />
+                          <span className="truncate" style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                            {displayName}
+                          </span>
+                        </button>
+                        <button
+                          onClick={() => startRename(id)}
+                          className="p-1 rounded opacity-0 group-hover:opacity-100 transition-all hover:opacity-80"
+                          style={{ color: 'var(--text-dim)', background: 'var(--bg-surface)' }}
+                          title="Rename chat">
+                          <Edit3 size={11} />
+                        </button>
+                        <button
+                          onClick={() => onDeleteSession(id)}
+                          className="mr-1 p-1 rounded opacity-0 group-hover:opacity-100 transition-all hover:opacity-80"
+                          style={{ color: 'var(--text-dim)', background: 'var(--bg-surface)' }}
+                          title="Delete chat">
+                          <Trash2 size={11} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 )
               })}
             </div>
           </div>
         )}
-
-        {/* Chat name */}
-        <div className="px-3 py-2 rounded-lg" style={{ background: 'var(--bg-hover)', border: '1px solid var(--border)' }}>
-          <div className="flex items-center gap-2">
-            {isRenaming ? (
-              <>
-                <input
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') saveRename()
-                    if (e.key === 'Escape') setIsRenaming(false)
-                  }}
-                  autoFocus
-                  className="min-w-0 flex-1 rounded px-2 py-1 text-xs outline-none"
-                  style={{ background: 'var(--bg-surface)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
-                  aria-label="Chat name"
-                />
-                <button onClick={saveRename}
-                  className="p-1 rounded transition-all hover:opacity-80"
-                  style={{ color: '#10b981', background: 'var(--bg-surface)' }}
-                  title="Save chat name">
-                  <Check size={12} />
-                </button>
-                <button onClick={() => setIsRenaming(false)}
-                  className="p-1 rounded transition-all hover:opacity-80"
-                  style={{ color: 'var(--text-dim)', background: 'var(--bg-surface)' }}
-                  title="Cancel rename">
-                  <X size={12} />
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs" style={{ color: 'var(--text-dim)' }}>Chat</p>
-                  <p className="text-sm font-medium truncate mt-0.5" style={{ color: 'var(--text-secondary)' }}>{chatName}</p>
-                </div>
-                <button onClick={() => setIsRenaming(true)}
-                  className="p-1.5 rounded transition-all hover:opacity-80"
-                  style={{ color: 'var(--text-dim)', background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-                  title="Rename chat">
-                  <Edit3 size={12} />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
 
         {/* Example prompts */}
         <div>

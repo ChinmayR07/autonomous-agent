@@ -247,9 +247,9 @@ export default function App() {
     setSessionId(id)
   }, [sessionId])
 
-  const handleRenameChat = useCallback((name) => {
+  const handleRenameChat = useCallback((name, id = sessionId) => {
     const safeName = name.trim() || 'New chat'
-    setChatNames(prev => ({ ...prev, [sessionId]: safeName }))
+    setChatNames(prev => ({ ...prev, [id]: safeName }))
   }, [sessionId])
 
   // All trace = completed + live
@@ -297,7 +297,7 @@ export default function App() {
               {chatName}
             </span>
             <span className="text-xs px-1.5 py-0.5 rounded font-mono"
-              style={{ background: 'rgba(99,102,241,0.15)', color: 'var(--accent-bright)' }}>
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
               v2
             </span>
           </div>
@@ -307,7 +307,7 @@ export default function App() {
             <div className="flex items-center gap-1.5 ml-2">
               {activeTools.map(t => (
                 <span key={t} className="text-xs px-2 py-0.5 rounded-full font-mono animate-pulse"
-                  style={{ background: 'rgba(99,102,241,0.15)', color: 'var(--accent-bright)', border: '1px solid rgba(99,102,241,0.3)' }}>
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)', border: '1px solid var(--accent-border)' }}>
                   {t.replace('_', ' ')}
                 </span>
               ))}
@@ -319,9 +319,9 @@ export default function App() {
             <button onClick={() => setTraceOpen(p => !p)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all"
               style={{
-                background: traceOpen ? 'rgba(99,102,241,0.15)' : 'var(--bg-hover)',
+                background: traceOpen ? 'var(--accent-soft)' : 'var(--bg-hover)',
                 color: traceOpen ? 'var(--accent-bright)' : 'var(--text-dim)',
-                border: traceOpen ? '1px solid rgba(99,102,241,0.3)' : '1px solid var(--border)',
+                border: traceOpen ? '1px solid var(--accent-border)' : '1px solid var(--border)',
               }}>
               <GitBranch size={12} /> Trace
             </button>
