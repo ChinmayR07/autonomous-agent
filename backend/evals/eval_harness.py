@@ -27,7 +27,7 @@ import argparse
 import sys
 from dataclasses import dataclass, field, asdict
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -58,7 +58,7 @@ class EvalResult:
     elapsed_s: float
     response_preview: str
     error: Optional[str] = None
-    timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 # ── Benchmark task suite ───────────────────────────────────────────────────────
@@ -290,7 +290,7 @@ class AgentEvaluator:
         if self.verbose:
             print(f"\n{'='*60}")
             print(f"  AutoAgent Evaluation Suite — {len(tasks)} tasks")
-            print(f"  {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}")
+            print(f"  {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
             print(f"{'='*60}\n")
 
         results: List[EvalResult] = []
@@ -332,7 +332,7 @@ class AgentEvaluator:
                 "failed": total - passed,
                 "pass_rate": f"{round(passed/total*100)}%",
                 "avg_score": avg_score,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
             },
             "by_category": by_category,
             "tasks": [asdict(r) for r in results],

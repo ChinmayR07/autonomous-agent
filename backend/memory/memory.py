@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 
 from langchain.memory import ConversationBufferWindowMemory
@@ -18,7 +18,7 @@ from langchain.schema import BaseMessage, HumanMessage, AIMessage
 
 def _has_openai_key() -> bool:
     key = os.getenv("OPENAI_API_KEY", "").strip()
-    return bool(key) and not key.startswith(("sk-your-", "your-", ""))
+    return bool(key) and not key.startswith(("sk-your-", "your-"))
 
 
 class AgentMemory:
@@ -71,7 +71,7 @@ class AgentMemory:
             [doc_text],
             metadatas=[{
                 "session": self.session_id,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "type": "interaction",
             }]
         )

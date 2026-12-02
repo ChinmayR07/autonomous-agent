@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 from langchain_core.messages import ToolMessage, AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
@@ -43,7 +43,7 @@ async def _run_single_tool(tool: BaseTool, tool_call: Dict[str, Any]) -> Dict[st
         "output": output,
         "elapsed_s": elapsed,
         "status": "error" if str(output).startswith("❌") else "success",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -70,7 +70,7 @@ async def execute_tools_parallel(
         if not tool:
             return [{"tool_call_id": tc.get("id", ""), "tool_name": tc["name"],
                      "output": f"❌ Unknown tool: {tc['name']}", "status": "error",
-                     "elapsed_s": 0, "timestamp": datetime.utcnow().isoformat()}]
+                     "elapsed_s": 0, "timestamp": datetime.now(timezone.utc).isoformat()}]
         return [await _run_single_tool(tool, tc)]
 
     # Multiple tools — run in parallel
@@ -83,7 +83,7 @@ async def execute_tools_parallel(
             async def _missing(name=tc["name"], tid=tc.get("id", "")):
                 return {"tool_call_id": tid, "tool_name": name,
                         "output": f"❌ Unknown tool: {name}", "status": "error",
-                        "elapsed_s": 0, "timestamp": datetime.utcnow().isoformat()}
+                        "elapsed_s": 0, "timestamp": datetime.now(timezone.utc).isoformat()}
             tasks.append(_missing())
 
     results = await asyncio.gather(*tasks, return_exceptions=False)

@@ -64,8 +64,10 @@ def _count_tokens(messages: List[BaseMessage], model: str = "gpt-4o") -> int:
             total += len(enc.encode(str(content))) + 4  # 4 overhead per message
         return total
 
-    except ImportError:
-        # Rough estimate: 1 token ≈ 4 chars
+    except Exception:
+        # tiktoken missing, or its encoding file can't be downloaded (offline,
+        # firewalled CI). Never let token counting take the agent down.
+        # Rough estimate: 1 token ≈ 4 chars.
         total = sum(len(str(m.content)) for m in messages)
         return total // 4
 
