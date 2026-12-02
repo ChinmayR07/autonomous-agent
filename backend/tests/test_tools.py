@@ -22,7 +22,7 @@ def test_file_reader_text(tmp_path):
     from tools.file_tool import FileReaderTool
     p = tmp_path / "hello.txt"
     p.write_text("Hello, world!")
-    tool = FileReaderTool()
+    tool = FileReaderTool(upload_dir=str(tmp_path))
     result = tool._run(str(p))
     assert "Hello, world!" in result
 
@@ -32,7 +32,7 @@ def test_file_reader_json(tmp_path):
     import json
     p = tmp_path / "data.json"
     p.write_text(json.dumps({"key": "value", "items": [1, 2, 3]}))
-    tool = FileReaderTool()
+    tool = FileReaderTool(upload_dir=str(tmp_path))
     result = tool._run(str(p))
     assert "key" in result
 
@@ -41,7 +41,7 @@ def test_file_reader_csv(tmp_path):
     from tools.file_tool import FileReaderTool
     p = tmp_path / "data.csv"
     p.write_text("name,age\nAlice,30\nBob,25\n")
-    tool = FileReaderTool()
+    tool = FileReaderTool(upload_dir=str(tmp_path))
     result = tool._run(str(p))
     assert "Alice" in result or "name" in result
 
