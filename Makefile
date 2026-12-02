@@ -1,4 +1,4 @@
-.PHONY: help dev build up down logs test eval clean
+.PHONY: help dev build up down logs test eval eval-injection eval-injection-dry clean
 
 help:
 	@echo ""
@@ -10,6 +10,8 @@ help:
 	@echo "  make logs     Tail container logs"
 	@echo "  make test     Run unit tests"
 	@echo "  make eval     Run agent evaluation harness"
+	@echo "  make eval-injection      Prompt-injection eval against the live model"
+	@echo "  make eval-injection-dry  Same eval with scripted models (no API key)"
 	@echo "  make clean    Remove containers, volumes, pycache"
 	@echo ""
 
@@ -37,6 +39,12 @@ eval:
 
 eval-json:
 	cd backend && python -m evals.eval_harness --output eval_report.json && cat eval_report.json
+
+eval-injection:
+	cd backend && python -m evals.injection_eval --output injection_report.json --markdown injection_report.md
+
+eval-injection-dry:
+	cd backend && python -m evals.injection_eval --dry-run
 
 install-backend:
 	cd backend && pip install -r requirements.txt && playwright install chromium

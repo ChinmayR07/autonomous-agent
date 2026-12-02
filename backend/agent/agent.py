@@ -14,7 +14,7 @@ import asyncio
 import time
 from pathlib import Path
 from typing import TypedDict, List, Any, Optional, Dict, AsyncIterator
-from datetime import datetime
+from datetime import datetime, timezone
 
 from langchain_core.messages import (
     BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
@@ -25,7 +25,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph import StateGraph, END
 
 from config import settings
-from tools.browser_tool import WebBrowserTool
+from tools.browser_tool import WebBrowserTool, wrap_untrusted
 from tools.file_tool import FileReaderTool
 from tools.python_tool import PythonExecutorTool
 from tools.rag_tool import RAGTool
@@ -84,6 +84,10 @@ def _build_raw_llm():
     )
 
 
+# Tools whose output is written by third parties and may carry prompt injections.
+UNTRUSTED_TOOLS = {"web_browser", "github", "file_reader", "document_search"}
+
+
 # ── System prompt ─────────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = """You are an autonomous AI agent with access to powerful tools.
@@ -113,26 +117,47 @@ SYSTEM_PROMPT = """You are an autonomous AI agent with access to powerful tools.
 # ── Agent ─────────────────────────────────────────────────────────────────────
 
 class AutonomousAgent:
-    def __init__(self, memory: AgentMemory):
+    def __init__(
+        self,
+        memory: AgentMemory,
+        tools: Optional[List[BaseTool]] = None,
+        llm: Any = None,
+        raw_llm: Any = None,
+        system_prompt: str = SYSTEM_PROMPT,
+        mark_untrusted: bool = True,
+    ):
+        """
+        tools / llm / raw_llm / system_prompt are injectable so the agent can be
+        tested and evaluated with stand-in tools and a scripted model
+        (see evals/injection_eval.py). Production code passes only `memory`.
+        """
         self.memory = memory
-        session_upload_dir = str(Path(settings.upload_dir) / memory.session_id)
-        self.rag_tool = RAGTool(
-            persist_dir=settings.chroma_persist_dir,
-            collection_name=settings.chroma_collection_name,
-            session_id=memory.session_id,
-        )
-        self.tools: List[BaseTool] = [
-            FileReaderTool(upload_dir=session_upload_dir),
-            self.rag_tool,
-            GitHubTool(),
-        ]
-        # Operators can switch off the two riskiest tools in .env.
-        if not settings.disable_browser_tool:
-            self.tools.insert(0, WebBrowserTool())
-        if not settings.disable_python_tool:
-            self.tools.append(PythonExecutorTool())
-        self.llm     = _build_llm(self.tools)
-        self.raw_llm = _build_raw_llm()
+        self.system_prompt = system_prompt
+        # Wrap output from tools that return third-party content, so the planner
+        # can tell data from instructions. Turned off only for ablation studies.
+        self.mark_untrusted = mark_untrusted
+
+        if tools is None:
+            session_upload_dir = str(Path(settings.upload_dir) / memory.session_id)
+            rag_tool = RAGTool(
+                persist_dir=settings.chroma_persist_dir,
+                collection_name=settings.chroma_collection_name,
+                session_id=memory.session_id,
+            )
+            tools = [
+                FileReaderTool(upload_dir=session_upload_dir),
+                rag_tool,
+                GitHubTool(),
+            ]
+            # Operators can switch off the two riskiest tools in .env.
+            if not settings.disable_browser_tool:
+                tools.insert(0, WebBrowserTool())
+            if not settings.disable_python_tool:
+                tools.append(PythonExecutorTool())
+        self.tools: List[BaseTool] = tools
+
+        self.llm     = llm if llm is not None else _build_llm(self.tools)
+        self.raw_llm = raw_llm if raw_llm is not None else _build_raw_llm()
 
         # Context window manager — tracks token usage, summarizes when needed
         self.ctx_manager = ContextWindowManager(model_name=settings.llm_model)
@@ -156,8 +181,8 @@ class AutonomousAgent:
     def _build_graph(self) -> Any:
 
         async def planner(state: AgentState) -> AgentState:
-            system = SystemMessage(content=SYSTEM_PROMPT.format(
-                datetime=datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+            system = SystemMessage(content=self.system_prompt.format(
+                datetime=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
             ))
 
             # ── Context window management ─────────────────────────────────────
@@ -177,7 +202,7 @@ class AutonomousAgent:
                 "step": state["iteration"] + 1,
                 "type": "planner",
                 "elapsed_s": elapsed,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "context": {
                     "tokens_used": ctx_stats["token_count"],
                     "token_limit": ctx_stats["token_limit"],
@@ -227,6 +252,11 @@ class AutonomousAgent:
             # Execute all tool calls in parallel
             results = await execute_tools_parallel(self.tools, last.tool_calls)
             total_elapsed = round(time.time() - t0, 2)
+
+            if self.mark_untrusted:
+                for r in results:
+                    if r["tool_name"] in UNTRUSTED_TOOLS and r["status"] == "success":
+                        r["output"] = wrap_untrusted(str(r["output"]), r["tool_name"])
 
             # Convert results to ToolMessages for the message history
             tool_messages = results_to_tool_messages(results)
@@ -345,7 +375,7 @@ class AutonomousAgent:
                         "type": "tool_start",
                         "tool": name,
                         "args": data.get("input", {}),
-                        "timestamp": datetime.utcnow().isoformat(),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
                     }
 
                 # Tool finished
@@ -357,7 +387,7 @@ class AutonomousAgent:
                         "tool": name,
                         "output_preview": output[:400] if len(output) > 400 else output,
                         "status": status,
-                        "timestamp": datetime.utcnow().isoformat(),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
                     }
 
                 # Full graph finished
